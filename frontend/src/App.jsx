@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity, Radio, Trophy, MessageCircle, BrainCircuit,
@@ -48,6 +48,7 @@ function App() {
   const [leaderboardUpdatedAt, setLeaderboardUpdatedAt] = useState(null)
   const [chat, setChat] = useState([])
   const [chatText, setChatText] = useState('')
+  const [sendingChat, setSendingChat] = useState(false)
   const [askQuestion, setAskQuestion] = useState('')
   const [askAnswer, setAskAnswer] = useState('')
   const [busy, setBusy] = useState(false)
@@ -352,23 +353,26 @@ function App() {
   
   const sendChat = async event => {
     event.preventDefault()
-    if (!chatText.trim()) return
+    if (sendingChat || !chatText.trim()) return
 
     if (!token) {
       setShowAuth(true)
       return
     }
 
+    setSendingChat(true)
     try {
       await api(`/api/matches/${matchId}/chat`, {
         method: 'POST',
         body: JSON.stringify({ text: chatText }),
       }, token)
 
-      await loadChat()
       setChatText('')
+      await loadChat()
     } catch (err) {
       setError(err.message)
+    } finally {
+      setSendingChat(false)
     }
   }
 
@@ -749,13 +753,14 @@ function App() {
             <form onSubmit={sendChat} className="flex gap-2">
               <input
                 value={chatText}
+                disabled={sendingChat}
                 onChange={event => setChatText(event.target.value)}
                 maxLength={500}
                 aria-label="Write a match chat message"
                 placeholder="Share your match reaction..."
                 className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b100d] px-4 py-3 text-sm outline-none focus:border-emerald-400"
               />
-              <button className="rounded-xl bg-emerald-400 px-4 text-black hover:bg-emerald-300" aria-label="Send message">
+              <button disabled={sendingChat} className="rounded-xl bg-emerald-400 px-4 text-black hover:bg-emerald-300" aria-label="Send message">
                 <Send size={18} />
               </button>
             </form>
@@ -812,7 +817,7 @@ function App() {
             <p className="mt-1 text-xs text-gray-500">Cricket. Live. Connected.</p>
           </div>
           <p className="text-xs text-gray-600">
-            Real-time match data · Fan predictions · Match intelligence
+            Real-time match data Â· Fan predictions Â· Match intelligence
           </p>
         </div>
       </section>
@@ -824,7 +829,7 @@ function App() {
               <h2 className="text-2xl font-black">
                 {authMode === 'login' ? 'Welcome back' : 'Create account'}
               </h2>
-              <button onClick={() => setShowAuth(false)} className="text-2xl text-gray-500 hover:text-white">×</button>
+              <button onClick={() => setShowAuth(false)} className="text-2xl text-gray-500 hover:text-white">Ã—</button>
             </div>
 
             <div className="mb-5 grid grid-cols-2 rounded-xl bg-black/30 p-1">
@@ -880,3 +885,6 @@ function App() {
 }
 
 export default App
+
+
+
