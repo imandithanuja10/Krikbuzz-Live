@@ -48,7 +48,8 @@ Krikbuzz-Live/
 │   ├── services/
 │   ├── .env.example
 │   ├── server.js
-│   └── test-websocket.mjs
+│   ├── test-websocket.mjs
+│   └── test-demo-ws.mjs
 ├── frontend/
 │   ├── public/
 │   └── src/
@@ -154,26 +155,41 @@ Connection format:
 ```
 
 The WebSocket service supports:
+
 - Live ball broadcasts.
 - Match-specific subscriptions.
 - Sequence-based replay of missed events after reconnecting.
 
 ## 🧪 Testing
 
-Run the WebSocket test from the backend directory:
+Run the tests from the backend directory.
+
+### 1. Demo WebSocket Test
+
+```bash
+node test-demo-ws.mjs
+```
+
+Verifies the demo match WebSocket connection and ball delivery.
+
+### 2. WebSocket Replay and Multi-client Test
 
 ```bash
 node test-websocket.mjs
 ```
 
-Additional validation performed during development:
+Tests:
+
+- Reconnect and missed-ball replay.
+- Ordered sequence delivery.
+- 50 simultaneous WebSocket clients receiving live ball updates.
+
+### Additional Validation
 
 - Frontend production build.
 - Backend dependency security audit.
-- WebSocket connection and ball replay testing.
-- Multi-client broadcast testing.
-- Chat message validation and rate-limit testing.
 - Demo match API testing.
+- Chat message validation and rate-limit testing.
 
 ## 📋 Feature Status
 
@@ -216,6 +232,7 @@ No private test credentials or production secrets are included in this repositor
 ## 🏗️ Architecture
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for:
+
 - System architecture diagram.
 - Component responsibilities.
 - Data flow.
