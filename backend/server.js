@@ -14,7 +14,9 @@ import leaderboardRoutes from './routes/leaderboardRoutes.js'
 import chatRoutes from './routes/chatRoutes.js'
 import askRoutes from './routes/askRoutes.js'
 
+import Match from './models/Match.js'
 import { setupWebSocket } from './services/websocketService.js'
+import { startDemoSimulator } from './services/matchSimulator.js'
 
 dotenv.config()
 
@@ -91,10 +93,56 @@ const startServer = async () => {
 
     console.log('MongoDB connected successfully!')
 
-    server.listen(PORT, () => {
+    server.listen(PORT, async () => {
       console.log(`Krikbuzz API running on port ${PORT}`)
       console.log('WebSocket endpoint ready at /ws')
+
+      // Find or create the permanent demo match
+      try {
+        let demoMatch = await Match.findOne({ isDemo: true })
+          .sort({ createdAt: -1 })
+
+        if (!demoMatch) {
+          demoMatch = await Match.create({
+            name: 'Krikbuzz Demo T20',
+            teamA: {
+              name: 'India',
+              shortName: 'IND',
+            },
+            teamB: {
+              name: 'Australia',
+              shortName: 'AUS',
+            },
+            venue: 'Krikbuzz Arena',
+            status: 'live',
+            format: 'T20',
+            currentInnings: 1,
+            currentOver: 0,
+            demoCycle: 1,
+            isDemo: true,
+          })
+
+          console.log('Demo match created:', demoMatch._id)
+        }
+
+        // Keep the demo match active
+        if (demoMatch.status !== 'live') {
+          demoMatch.status = 'live'
+          await demoMatch.save()
+        }
+
+        console.log('Starting automatic demo simulator:', demoMatch._id)
+
+        // Start automatic ball simulation
+        startDemoSimulator(demoMatch._id).catch(error => {
+          console.error('Automatic simulator failed:', error.message)
+        })
+
+      } catch (error) {
+        console.error('Demo initialization failed:', error.message)
+      }
     })
+
   } catch (error) {
     console.error('Server startup failed:', error.message)
     process.exit(1)

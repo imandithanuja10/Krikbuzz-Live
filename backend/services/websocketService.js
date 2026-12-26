@@ -2,6 +2,7 @@
 import { WebSocketServer } from 'ws'
 import mongoose from 'mongoose'
 import Ball from '../models/Ball.js'
+import Match from '../models/Match.js'
 
 let wss
 
@@ -11,11 +12,32 @@ const sendMessage = (ws, data) => {
   }
 }
 
+// Resolve public demo ID or MongoDB ObjectId
+const resolveMatchId = async (matchId) => {
+  if (matchId === 'demo') {
+    const match = await Match.findOne({ isDemo: true })
+      .sort({ createdAt: -1 })
+      .select('_id')
+      .lean()
+
+    return match ? String(match._id) : null
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(matchId)) {
+    return null
+  }
+
+  return matchId
+}
+
 export const setupWebSocket = (server) => {
   wss = new WebSocketServer({ noServer: true })
 
   server.on('upgrade', (request, socket, head) => {
-    const url = new URL(request.url, `http://${request.headers.host}`)
+    const url = new URL(
+      request.url,
+      `http://${request.headers.host}`
+    )
 
     if (url.pathname !== '/ws') {
       socket.destroy()
@@ -28,13 +50,17 @@ export const setupWebSocket = (server) => {
   })
 
   wss.on('connection', async (ws, request) => {
-    const url = new URL(request.url, `http://${request.headers.host}`)
-    const matchId = url.searchParams.get('matchId')
-    const since = Number(url.searchParams.get('since') || 0)
+    const url = new URL(
+      request.url,
+      `http://${request.headers.host}`
+    )
+
+    const requestedMatchId = url.searchParams.get('matchId')
+    const sinceValue = url.searchParams.get('since') || '0'
+    const since = Number(sinceValue)
 
     if (
-      !matchId ||
-      !mongoose.Types.ObjectId.isValid(matchId) ||
+      !requestedMatchId ||
       !Number.isInteger(since) ||
       since < 0
     ) {
@@ -42,31 +68,52 @@ export const setupWebSocket = (server) => {
       return
     }
 
-    ws.matchId = matchId
-    ws.lastSeq = since
-    ws.replaying = true
-    ws.pendingBalls = []
-
     try {
+      const matchId = await resolveMatchId(requestedMatchId)
+
+      if (!matchId) {
+        ws.close(1008, 'Match not found or invalid matchId')
+        return
+      }
+
+      // Store actual MongoDB ID for broadcasting
+      ws.matchId = matchId
+      ws.publicMatchId = requestedMatchId
+      ws.lastSeq = since
+      ws.replaying = true
+      ws.pendingBalls = []
+
+      // Replay missed balls
       const missedBalls = await Ball.find({
         matchId,
         seq: { $gt: since },
-      }).sort({ seq: 1 }).lean()
+      })
+        .sort({ seq: 1 })
+        .lean()
 
       for (const ball of missedBalls) {
         if (ws.readyState !== 1) return
 
-        sendMessage(ws, { type: 'ball', ball })
+        sendMessage(ws, {
+          type: 'ball',
+          ball,
+        })
+
         ws.lastSeq = ball.seq
       }
 
+      // Deliver balls received during replay
       ws.pendingBalls.sort((a, b) => a.seq - b.seq)
 
       for (const ball of ws.pendingBalls) {
         if (ws.readyState !== 1) return
 
         if (ball.seq > ws.lastSeq) {
-          sendMessage(ws, { type: 'ball', ball })
+          sendMessage(ws, {
+            type: 'ball',
+            ball,
+          })
+
           ws.lastSeq = ball.seq
         }
       }
@@ -76,19 +123,24 @@ export const setupWebSocket = (server) => {
 
       sendMessage(ws, {
         type: 'connected',
-        matchId,
+        matchId: requestedMatchId,
         lastSeq: ws.lastSeq,
         message: 'Live connection ready',
       })
+
     } catch (error) {
-      console.error('WebSocket replay error:', error.message)
-      ws.close(1011, 'Unable to replay match history')
+      console.error('WebSocket connection error:', error.message)
+
+      if (ws.readyState === 1) {
+        ws.close(1011, 'Unable to connect to match')
+      }
     }
   })
 
   console.log('WebSocket service initialized')
 }
 
+// Broadcast every new ball
 export const broadcastBall = (ball) => {
   if (!wss) return
 
@@ -116,6 +168,7 @@ export const broadcastBall = (ball) => {
   })
 }
 
+// Broadcast updated AI commentary
 export const broadcastCommentary = (ball) => {
   if (!wss) return
 
