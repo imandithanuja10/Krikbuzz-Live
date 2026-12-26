@@ -1,4 +1,3 @@
-
 import dotenv from 'dotenv'
 dotenv.config()
 
@@ -65,4 +64,42 @@ Rules:
 `
 
   return generateAIResponse(prompt)
+}
+
+// AI-based chat moderation
+// Returns true = blocked, false = allowed, null = AI unavailable.
+export const moderateChatMessage = async (text) => {
+  const prompt = `
+You are a strict chat safety moderator for a cricket fan platform.
+
+Review this user message:
+"${text}"
+
+Block messages containing:
+- Hate speech or targeted harassment
+- Threats or encouragement of violence
+- Self-harm encouragement
+- Abusive or discriminatory language
+- Sexual harassment
+
+Allow normal cricket discussions, criticism, jokes, and friendly banter.
+
+Return exactly one word:
+ALLOW or BLOCK
+`
+
+  try {
+    const result = await generateAIResponse(prompt)
+    const decision = result.trim().toUpperCase()
+
+    if (decision === 'ALLOW') return false
+    if (decision === 'BLOCK') return true
+
+    return null
+  } catch (error) {
+    console.warn(
+      'AI moderation unavailable; using keyword fallback.'
+    )
+    return null
+  }
 }

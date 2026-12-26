@@ -1,13 +1,15 @@
-
 import express from 'express'
 import mongoose from 'mongoose'
 import { rateLimit } from 'express-rate-limit'
+
 import Chat from '../models/Chat.js'
 import Match from '../models/Match.js'
 import { protect } from '../middleware/auth.js'
+import { moderateChatMessage } from '../services/aiService.js'
 
 const router = express.Router()
 
+// Allow 5 messages per 10 seconds
 const chatLimiter = rateLimit({
   windowMs: 10 * 1000,
   max: 5,
@@ -18,6 +20,7 @@ const chatLimiter = rateLimit({
   },
 })
 
+// Fallback moderation when Gemini is unavailable
 const blockedWords = [
   'kill yourself',
   'hate speech',
@@ -26,25 +29,44 @@ const blockedWords = [
 
 const moderateMessage = (text) => {
   const normalized = text.toLowerCase()
-  return blockedWords.some(word => normalized.includes(word))
+
+  return blockedWords.some((word) =>
+    normalized.includes(word)
+  )
 }
 
+// POST: Send chat message
 router.post('/:id/chat', protect, chatLimiter, async (req, res) => {
   try {
     const { id } = req.params
     const { text } = req.body
 
     if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({ message: 'Invalid match ID' })
+      return res.status(400).json({
+        message: 'Invalid match ID',
+      })
     }
 
-    if (typeof text !== 'string' || !text.trim() || text.length > 500) {
+    if (
+      typeof text !== 'string' ||
+      !text.trim() ||
+      text.length > 500
+    ) {
       return res.status(400).json({
         message: 'Message must contain 1 to 500 characters',
       })
     }
 
-    if (moderateMessage(text)) {
+    // Try AI moderation first
+    const aiDecision = await moderateChatMessage(text.trim())
+
+    // Use keyword moderation if AI is unavailable
+    const isBlocked =
+      aiDecision === null
+        ? moderateMessage(text)
+        : aiDecision
+
+    if (isBlocked) {
       return res.status(422).json({
         message: 'Your message was blocked by chat moderation',
       })
@@ -53,7 +75,9 @@ router.post('/:id/chat', protect, chatLimiter, async (req, res) => {
     const match = await Match.findById(id)
 
     if (!match) {
-      return res.status(404).json({ message: 'Match not found' })
+      return res.status(404).json({
+        message: 'Match not found',
+      })
     }
 
     const message = await Chat.create({
@@ -72,24 +96,30 @@ router.post('/:id/chat', protect, chatLimiter, async (req, res) => {
     })
   } catch (error) {
     console.error('Chat error:', error.message)
+
     return res.status(500).json({
       message: 'Unable to send chat message',
     })
   }
 })
 
+// GET: Fetch latest 50 chat messages
 router.get('/:id/chat', protect, async (req, res) => {
   try {
     const { id } = req.params
 
     if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({ message: 'Invalid match ID' })
+      return res.status(400).json({
+        message: 'Invalid match ID',
+      })
     }
 
     const match = await Match.findById(id)
 
     if (!match) {
-      return res.status(404).json({ message: 'Match not found' })
+      return res.status(404).json({
+        message: 'Match not found',
+      })
     }
 
     const messages = await Chat.find({ matchId: id })
@@ -103,6 +133,7 @@ router.get('/:id/chat', protect, async (req, res) => {
     })
   } catch (error) {
     console.error('Chat fetch error:', error.message)
+
     return res.status(500).json({
       message: 'Unable to load chat',
     })
