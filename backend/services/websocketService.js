@@ -12,7 +12,13 @@ const sendMessage = (ws, data) => {
   }
 }
 
-// Resolve public demo ID or MongoDB ObjectId
+// Keep seq at the top level to satisfy the WebSocket contract
+const createBallMessage = (ball) => ({
+  type: 'ball',
+  seq: Number(ball.seq),
+  ball,
+})
+
 const resolveMatchId = async (matchId) => {
   if (matchId === 'demo') {
     const match = await Match.findOne({ isDemo: true })
@@ -76,14 +82,13 @@ export const setupWebSocket = (server) => {
         return
       }
 
-      // Store actual MongoDB ID for broadcasting
       ws.matchId = matchId
       ws.publicMatchId = requestedMatchId
       ws.lastSeq = since
       ws.replaying = true
       ws.pendingBalls = []
 
-      // Replay missed balls
+      // Replay missed balls in sequence order
       const missedBalls = await Ball.find({
         matchId,
         seq: { $gt: since },
@@ -94,27 +99,19 @@ export const setupWebSocket = (server) => {
       for (const ball of missedBalls) {
         if (ws.readyState !== 1) return
 
-        sendMessage(ws, {
-          type: 'ball',
-          ball,
-        })
-
-        ws.lastSeq = ball.seq
+        sendMessage(ws, createBallMessage(ball))
+        ws.lastSeq = Number(ball.seq)
       }
 
-      // Deliver balls received during replay
+      // Deliver balls received while replay was running
       ws.pendingBalls.sort((a, b) => a.seq - b.seq)
 
       for (const ball of ws.pendingBalls) {
         if (ws.readyState !== 1) return
 
-        if (ball.seq > ws.lastSeq) {
-          sendMessage(ws, {
-            type: 'ball',
-            ball,
-          })
-
-          ws.lastSeq = ball.seq
+        if (Number(ball.seq) > ws.lastSeq) {
+          sendMessage(ws, createBallMessage(ball))
+          ws.lastSeq = Number(ball.seq)
         }
       }
 
@@ -148,10 +145,7 @@ export const broadcastBall = (ball) => {
     ? ball.toObject()
     : ball
 
-  const message = {
-    type: 'ball',
-    ball: ballData,
-  }
+  const message = createBallMessage(ballData)
 
   wss.clients.forEach((ws) => {
     if (
@@ -160,9 +154,9 @@ export const broadcastBall = (ball) => {
     ) {
       if (ws.replaying) {
         ws.pendingBalls.push(ballData)
-      } else if (ballData.seq > ws.lastSeq) {
+      } else if (Number(ballData.seq) > ws.lastSeq) {
         sendMessage(ws, message)
-        ws.lastSeq = ballData.seq
+        ws.lastSeq = Number(ballData.seq)
       }
     }
   })
@@ -183,7 +177,7 @@ export const broadcastCommentary = (ball) => {
     ) {
       sendMessage(ws, {
         type: 'commentary',
-        seq: ballData.seq,
+        seq: Number(ballData.seq),
         commentary: ballData.commentary,
       })
     }
